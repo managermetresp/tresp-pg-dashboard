@@ -846,6 +846,13 @@ tbody tr:hover td{background:var(--blue-light);}
           <table><thead><tr><th>Sheet tab</th><th>Row</th><th>Member</th><th>PG</th><th style="text-align:right">Months since loan</th><th style="text-align:right">Total loan period</th></tr></thead><tbody id="an-early"></tbody></table>
         </div>
 
+        <div class="section-title">PG name entered but no member names <span id="cnt-pgnomembers"></span></div>
+        <div class="hint-box">The PG name is typed in the sheet, but not a single member name is filled in under it. The dashboard counts members by name, so such a PG does not appear in the PG list, the member list or any total. Fill in the member names in that sheet (or remove the PG name if it was typed by mistake).</div>
+        <div class="table-toolbar"><button class="export-btn" onclick="exportAnomaly('pgNoMembers')">&#11015; Export to Excel</button></div>
+        <div class="table-wrap" style="margin-bottom:22px;">
+          <table><thead><tr><th>Sheet tab</th><th>Row</th><th>District / DPMU Zone</th><th>Block</th><th>Category</th><th>VC</th><th>CLF</th><th>PG</th></tr></thead><tbody id="an-pgnomembers"></tbody></table>
+        </div>
+
         <div class="section-title">Loan data entered but member name is blank <span id="cnt-noname"></span></div>
         <div class="hint-box">These rows have financial data filled in (sanctioned/received amounts) but no member name — they're silently excluded from every other page of this dashboard since there's no name to key them on. They need the name filled in at the source.</div>
         <div class="table-toolbar"><button class="export-btn" onclick="exportAnomaly('dataNoName')">⬇ Export to Excel</button></div>
@@ -1439,7 +1446,7 @@ function buildMemberRecordsFromSheet(rows, source, rowOffset){
   // keeps the raw 3-row merged-header grid (title row, sub-header row, blank row) instead —
   // same 92-column order either way, just a different number of header rows on top.
   rowOffset = rowOffset || 1;
-  const result = {members:[], dataNoName:[], pending:[], uMismatch:[], orphan:[], formulaErrors:[], layout:null};
+  const result = {members:[], pgNoMembers:[], dataNoName:[], pending:[], uMismatch:[], orphan:[], formulaErrors:[], layout:null};
   if(!rows || rows.length<=rowOffset) return result;
   const header = rows[0];
   if(!header || header.length < EXPECTED_COLS-5){ result.badShape = header?header.length:0; return result; }
@@ -1478,6 +1485,15 @@ function buildMemberRecordsFromSheet(rows, source, rowOffset){
     const nameBlank = !r[COL.member] || !r[COL.member].trim();
     const hasData = toNum(r[COL.sanctioned])>0 || toNum(r[COL.received])>0;
     if(nameBlank && hasData) result.dataNoName.push({rowNum:i+rowOffset+1, tab, pg:(r[COL.pg]||'').trim(), district:source.district, block:source.block, category:source.category, source: source.district+' / '+source.block+' / '+source.category});
+  });
+  // PGs whose name is typed in the sheet but that have no named member at all: they cannot appear anywhere else on the dashboard.
+  const pgKeyOf = r => (r[COL.pg]||'').trim().toLowerCase().replace(/\s+/g,' ') + '|' + normPlace(r[COL.vc]);
+  const pgHasMember = new Set(dataRows.map(pgKeyOf)), pgSeenNoMem = new Set();
+  allDataRows.forEach(r=>{
+    if(!(r[COL.pg]||'').trim()) return;
+    const k = pgKeyOf(r); if(pgHasMember.has(k) || pgSeenNoMem.has(k)) return;
+    pgSeenNoMem.add(k);
+    result.pgNoMembers.push({pg:(r[COL.pg]||'').trim(), tab, sheetRow:rowNumOf.get(r), district:source.district, block:(r[COL.block]||'').trim()||source.block, category:source.category, vc:normPlace(r[COL.vc]), clf:normPlace(r[COL.clf])});
   });
   // Column positions after the fixed block differ between sheets (e.g. Livestock sheets have 29 monthly
   // repayment groups, others 15), so find them from the header text.
@@ -1910,19 +1926,20 @@ async function syncAll(manual){
   document.getElementById('syncProgressBox').style.display = 'block';
   updateSyncProgress(0, SOURCES.length);
 
-  let allMembers = [], allDataNoName = [], allPending = [], allUMismatch = [], allOrphan = [], allFormulaErrors = [], allRoster = [], layouts = [], ok=0, fail=0;
+  let allMembers = [], allDataNoName = [], allPgNoMembers = [], allPending = [], allUMismatch = [], allOrphan = [], allFormulaErrors = [], allRoster = [], layouts = [], ok=0, fail=0;
   await runPool(SOURCES, 6, async(src)=>{
     try{
       const { text, via } = await fetchCsvForSource(src);
       const parsed = Papa.parse(text, {skipEmptyLines:false});
       const rowOffset = via==='published' ? 3 : 1;
-      const { members, dataNoName, pending, uMismatch, orphan, formulaErrors, roster, layout, badShape } = buildMemberRecordsFromSheet(parsed.data, src, rowOffset);
+      const { members, dataNoName, pgNoMembers, pending, uMismatch, orphan, formulaErrors, roster, layout, badShape } = buildMemberRecordsFromSheet(parsed.data, src, rowOffset);
       if(badShape){
         sourceStatus[src.key] = {ok:false, rows:0, via, error:`Unexpected column count (${badShape}) — sheet layout may have changed`, district:src.district, block:src.block, category:src.category, syncedAt:new Date().toISOString()};
         fail++; return;
       }
       allMembers = allMembers.concat(members);
       allDataNoName = allDataNoName.concat(dataNoName);
+      allPgNoMembers = allPgNoMembers.concat(pgNoMembers||[]);
       allPending = allPending.concat(pending||[]);
       allUMismatch = allUMismatch.concat(uMismatch||[]);
       allOrphan = allOrphan.concat(orphan||[]);
@@ -1939,6 +1956,7 @@ async function syncAll(manual){
 
   canonicalizePgNames([allRoster, allMembers, allOrphan, allPending, allUMismatch, allFormulaErrors, allDataNoName]);
   const newData = aggregate(allMembers, allDataNoName, allPending, allUMismatch, allOrphan);
+  (newData.anomalies = newData.anomalies || {}).pgNoMembers = allPgNoMembers;
   newData.formulaErrors = allFormulaErrors;
   newData.roster = allRoster;
   newData.sheetLayouts = layoutAnomalies(layouts);
@@ -2940,6 +2958,7 @@ function computeAnomalies(){
     overpaid: members.filter(m=>m.paid > m.totalToRepay+1).map(m=>({tab:m.tab, sheetRow:m.sheetRow, member:m.member, pg:m.pg, block:m.block, paid:m.paid, totalToRepay:m.totalToRepay, excess:Math.round(m.paid-m.totalToRepay)})),
     overMonths: members.filter(m=>m.tenureMonths!=null && m.repaymentsMade > m.tenureMonths).map(m=>({tab:m.tab, sheetRow:m.sheetRow, member:m.member, pg:m.pg, block:m.block, repaymentsMade:m.repaymentsMade, tenureMonths:m.tenureMonths})),
     earlyRepayment: members.filter(m=>m.isCompleted && m.totalLoanPeriod!=null && m.monthsSince!=null && m.monthsSince < m.totalLoanPeriod).map(m=>({tab:m.tab, sheetRow:m.sheetRow, member:m.member, pg:m.pg, monthsSince:m.monthsSince, totalPeriod:m.totalLoanPeriod})),
+    pgNoMembers: ((DATA.anomalies||{}).pgNoMembers||[]).filter(r=>(!district||r.district===district)&&(!block||r.block===block)&&(!category||r.category===category)&&(!pg||r.pg===pg)),
     dataNoName: ((DATA.anomalies||{}).dataNoName||[]).filter(r=>(!district||r.district===district)&&(!block||r.block===block)&&(!category||r.category===category)&&(!pg||r.pg===pg)),
     noLokosId: members.filter(m=>!m.lokosId).map(m=>({tab:m.tab, sheetRow:m.sheetRow, member:m.member, pg:m.pg})),
     orphan: orphanInView(),
@@ -3115,6 +3134,8 @@ function renderAnomalies(){
   document.getElementById('cnt-early').textContent = `(${(an.earlyRepayment||[]).length})`;
   set('an-early', an.earlyRepayment, r=>`<tr><td>${r.tab||''}</td><td>${r.sheetRow?'Row '+r.sheetRow:''}</td><td>${r.member}</td><td>${r.pg}</td><td style="text-align:right">${Math.round(r.monthsSince)}</td><td style="text-align:right">${r.totalPeriod}</td></tr>`);
 
+  document.getElementById('cnt-pgnomembers').textContent = `(${(an.pgNoMembers||[]).length})`;
+  set('an-pgnomembers', an.pgNoMembers, r=>`<tr><td>${r.tab||''}</td><td>Row ${r.sheetRow||''}</td><td>${r.district}</td><td>${r.block}</td><td>${r.category}</td><td>${r.vc||''}</td><td>${r.clf||''}</td><td>${r.pg}</td></tr>`);
   document.getElementById('cnt-noname').textContent = `(${(an.dataNoName||[]).length})`;
   set('an-noname', an.dataNoName, r=>`<tr><td>${r.source}</td><td>Row ${r.rowNum}</td><td>${r.pg}</td></tr>`);
 
@@ -3271,7 +3292,7 @@ const ANOMALY_SHEETS = [
   ['orphan','Repaid, no loan received'], ['paidMismatch','Total paid ≠ monthly'], ['pendMismatch','Pending amount mismatch'],
   ['zeroUpdate','No repayment updates'], ['dateNoAmount','Date but no amount'], ['receivedOverSanctioned','Received > sanctioned'],
   ['noSanctioned','Sanctioned not recorded'], ['dupLokos','Duplicate LokOS ID'], ['overpaid','Repaid > total due'],
-  ['overMonths','Beyond loan tenure'], ['earlyRepayment','Completed early'], ['dataNoName','Data but no name'],
+  ['overMonths','Beyond loan tenure'], ['earlyRepayment','Completed early'], ['dataNoName','Data but no name'], ['pgNoMembers','PG without members'],
   ['noLokosId','No LokOS ID'], ['formulaErrors','Formula errors'], ['sheetLayouts','Sheet layout differs'],
   ['pgNameMismatch','PG name differs'], ['tenureFill','Tenure code counts up'], ['subActMismatch','Loan type not allowed'], ['noLoanType','Loan type not entered'],
   ['abMissing','Demand not entered'],
@@ -3300,6 +3321,7 @@ function anomalyExportRows(which){
   else if(which==='overpaid'){ rows=(an.overpaid||[]).map(r=>({Member:r.member,'Sheet Tab':r.tab,'Sheet Row':r.sheetRow,PG:r.pg,Block:r.block,Paid:r.paid,'Total To Repay':r.totalToRepay,Excess:r.excess})); filename='Anomaly_RepaidOverTotal'; }
   else if(which==='overMonths'){ rows=(an.overMonths||[]).map(r=>({Member:r.member,'Sheet Tab':r.tab,'Sheet Row':r.sheetRow,PG:r.pg,Block:r.block,'Repayments Made':r.repaymentsMade,'Tenure Months':r.tenureMonths})); filename='Anomaly_RepaymentsBeyondTenure'; }
   else if(which==='earlyRepayment'){ rows=(an.earlyRepayment||[]).map(r=>({Member:r.member,'Sheet Tab':r.tab,'Sheet Row':r.sheetRow,PG:r.pg,'Months Since Loan':r.monthsSince,'Total Loan Period':r.totalPeriod})); filename='Anomaly_EarlyRepayment'; }
+  else if(which==='pgNoMembers'){ rows=(an.pgNoMembers||[]).map(r=>({District:r.district,Block:r.block,Category:r.category,'Sheet Tab':r.tab,'Sheet Row':r.sheetRow,PG:r.pg,VC:r.vc||'',CLF:r.clf||''})); filename='Anomaly_PGNoMembers'; }
   else if(which==='dataNoName'){ rows=(an.dataNoName||[]).map(r=>({Source:r.source,'Sheet Tab':r.tab,'Sheet Row':r.rowNum,PG:r.pg})); filename='Anomaly_DataNoName'; }
   else if(which==='noLokosId'){ rows=(an.noLokosId||[]).map(r=>({Member:r.member,'Sheet Tab':r.tab,'Sheet Row':r.sheetRow,PG:r.pg})); filename='Anomaly_NoLokosId'; }
   else if(which==='formulaErrors'){ rows=(an.formulaErrors||[]).map(r=>({District:r.district,Block:r.block,Category:r.pgCategory,'Sheet Tab':r.tab,'Sheet Row':r.sheetRow,Member:r.member,PG:r.pg,Error:r.errorTypes,'Cells With Error':r.count,'Where':r.cells})); filename='Anomaly_FormulaErrors'; }
@@ -3329,6 +3351,7 @@ const EXPORT_TITLES = {
   overpaid: 'Anomaly: Repaid more than the total amount due',
   overMonths: 'Anomaly: Repayments made beyond the loan tenure',
   earlyRepayment: 'Anomaly: Members who completed repayment early',
+  pgNoMembers: 'Anomaly: PG name entered but no member names',
   dataNoName: 'Anomaly: Loan data entered but member name is blank',
   noLokosId: 'Anomaly: Loaned members with no LokOS ID entered',
   formulaErrors: 'Anomaly: Formula errors in the sheet (#REF!, #VALUE!, #N/A…)',
