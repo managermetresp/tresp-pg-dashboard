@@ -283,6 +283,7 @@ tbody tr:hover td{background:var(--blue-light);}
       <div class="nav-section">Tracking</div>
       <div class="nav-item" data-page="tracking">📅 Data Tracking</div>
       <div class="nav-section">Data checks</div>
+      <div class="nav-item" data-page="schedcheck">&#128208; Schedule check</div>
       <div class="nav-item" data-page="anomalies">🚩 Anomalies</div>
       <div class="nav-item" data-page="dataquality">🧪 Data Quality</div>
       <div class="nav-item" data-page="syncstatus">🔄 Sync Status</div>
@@ -918,6 +919,42 @@ tbody tr:hover td{background:var(--blue-light);}
       </div>
 
       <!-- DATA QUALITY PAGE -->
+            <div class="page" id="page-schedcheck">
+        <div class="hint-box">The <b>official repayment schedule</b> (Repayment Schedule TRESP: Agri-Horti, Fishery and the four ARDD units) is applied to each loan. For every member this page works out <b>1.</b> the total repayment to be done, <b>2.</b> what should have been collected up to the reporting date (instalments of completed months, counted from the first disbursement date) and <b>3.</b> the outstanding amount. It then compares these with what the MPR sheet shows: the demand (column AB), the outstanding (AH), the total interest, and each month's principal and interest entry. Try any loan in the calculator first.</div>
+        <div class="section-title">Schedule calculator</div>
+        <div class="table-toolbar" style="flex-wrap:wrap;gap:12px;align-items:flex-end;">
+          <label style="font-size:12px;color:var(--text-dim);">Loan type<br><select id="scType" onchange="scTypeChanged();renderScCalc()"></select></label>
+          <label id="scCropBox" style="font-size:12px;color:var(--text-dim);">Crop<br><select id="scCrop" onchange="if(this.value){document.getElementById('scAmt').value=this.value;renderScCalc()}"></select></label>
+          <label style="font-size:12px;color:var(--text-dim);">Loan amount (Rs)<br><input id="scAmt" type="number" style="width:120px" oninput="renderScCalc()"></label>
+          <label style="font-size:12px;color:var(--text-dim);">First disbursement date<br><input id="scDisb" type="date" onchange="renderScCalc()"></label>
+          <label style="font-size:12px;color:var(--text-dim);">Reporting date<br><input id="scAsOf" type="date" onchange="renderScCalc();renderSchedCheck()"></label>
+          <label style="font-size:12px;color:var(--text-dim);">Collected so far (Rs, optional)<br><input id="scPaid" type="number" style="width:120px" oninput="renderScCalc()"></label>
+        </div>
+        <div id="scArddNote" class="hint-box" style="display:none;">For PPU, PFU, GPU and GRU the calculator uses the standard disbursement pattern of one unit from the schedule sheet (loan released over 16 months for PPU, GPU and GRU; over 15 months for PFU).</div>
+        <div class="kpi-grid cols-5 compact" id="sc-calc-kpis" style="margin-top:10px;"></div>
+        <div class="table-wrap" style="margin:10px 0 22px;max-height:420px;"><table id="sc-calc-table"></table></div>
+
+        <div class="section-title">Check against the MPR sheets <span style="font-weight:400;font-size:13px;color:var(--text-dim);">(follows the filters at the top)</span></div>
+        <div class="table-toolbar" style="flex-wrap:wrap;gap:14px;align-items:center;">
+          <label style="font-size:12px;color:var(--text-dim);">Ignore differences up to Rs <input id="scTol" type="number" value="5" style="width:70px" onchange="renderSchedCheck()"></label>
+          <label style="font-size:12px;"><input id="scOnly" type="checkbox" checked onchange="renderSchedCheck()"> Only members with a mistake</label>
+          <label style="font-size:12px;"><input id="scUnpaid" type="checkbox" onchange="renderSchedCheck()"> List every month that is due but not entered</label>
+          <button class="export-btn" onclick="renderSchedCheck()">Recalculate</button>
+          <button class="export-btn" onclick="exportSchedCheck()">&#11015; Export to Excel (block-wise, members, month-wise)</button>
+        </div>
+        <div class="kpi-grid cols-5 compact" id="sc-kpis" style="margin-top:10px;"></div>
+        <div class="section-title" style="font-size:14px;">Block-wise</div>
+        <div class="table-wrap" style="margin-bottom:18px;max-height:420px;"><table><thead><tr><th>District</th><th>Block</th><th style="text-align:right">Members</th><th style="text-align:right">Total repayment to be done</th><th style="text-align:right">Should have been collected till date</th><th style="text-align:right">Collected</th><th style="text-align:right">Outstanding (overdue)</th><th style="text-align:right">MPR demand (AB)</th><th style="text-align:right">MPR demand minus schedule</th><th style="text-align:right">Wrong demand (members)</th><th style="text-align:right">Wrong monthly entry (members)</th><th style="text-align:right">No disbursement date</th></tr></thead><tbody id="sc-block"></tbody></table></div>
+        <div class="section-title" style="font-size:14px;">Member-wise <span id="sc-mem-info" style="font-weight:400;font-size:12px;color:var(--text-dim);"></span></div>
+        <div class="pager" style="margin:6px 0;"><button class="export-btn" onclick="scMemPage(-1)">Previous</button> <button class="export-btn" onclick="scMemPage(1)">Next</button></div>
+        <div class="table-wrap" style="margin-bottom:18px;max-height:480px;"><table><thead><tr><th>Block</th><th>Category</th><th>PG</th><th>Member</th><th>Sheet tab</th><th>Row</th><th>Loan type</th><th style="text-align:right">Loan received</th><th>Disbursed on</th><th style="text-align:right">Months done</th><th style="text-align:right">Total to repay</th><th style="text-align:right">Due till date</th><th style="text-align:right">Collected</th><th style="text-align:right">Outstanding (overdue)</th><th style="text-align:right">Balance of loan</th><th style="text-align:right">MPR demand (AB)</th><th>What is wrong</th></tr></thead><tbody id="sc-mem"></tbody></table></div>
+        <div class="section-title" style="font-size:14px;">Month-wise: what should have been entered and what is entered <span id="sc-mon-info" style="font-weight:400;font-size:12px;color:var(--text-dim);"></span></div>
+        <div class="pager" style="margin:6px 0;"><button class="export-btn" onclick="scMonPage(-1)">Previous</button> <button class="export-btn" onclick="scMonPage(1)">Next</button></div>
+        <div class="table-wrap" style="margin-bottom:22px;max-height:480px;"><table><thead><tr><th>Block</th><th>Category</th><th>PG</th><th>Member</th><th>Sheet tab</th><th>Row</th><th>Loan type</th><th style="text-align:right">Month</th><th>Falls due on</th><th style="text-align:right">Should be: principal</th><th style="text-align:right">Should be: interest</th><th style="text-align:right">Should be: total</th><th style="text-align:right">Entered: principal</th><th style="text-align:right">Entered: interest</th><th style="text-align:right">Entered: total</th><th style="text-align:right">Difference</th><th>Issue</th></tr></thead><tbody id="sc-mon"></tbody></table></div>
+        <div class="section-title" style="font-size:14px;">Where the official schedule and the dashboard's own demand model differ</div>
+        <div class="hint-box"><b>Nursery:</b> interest is balance &times; 3% &divide; 6 in the schedule sheet (the dashboard's older model uses &divide; 3, double the interest). <b>GPU:</b> the instalment in month 12 is &#8377;1,000 (older model &#8377;1,001). <b>PFU:</b> the schedule has instalments of &#8377;100 in months 2-7 and 9-15, nothing in month 8, then 9 equal principal months (24 months in all); the older model has 18 months. This page always uses the schedule sheet. Two rows of the schedule sheet itself look wrong and were not copied: <b>Chilli</b> (title says &#8377;17,870 but the table is worked out on &#8377;40,000) and <b>Arhar</b> (interest is 1% of the balance instead of 3% &divide; 8). Agri-Horti loans here use the same rule as the other 15 crops.</div>
+      </div>
+
       <div class="page" id="page-dataquality">
         <div class="section-title">Naming inconsistencies found</div>
         <div class="hint-box">VC and CLF names in the source sheets were inconsistently cased/spelled. These were normalized for filtering in this dashboard, but the underlying sheets should be corrected at the source.</div>
@@ -1721,6 +1758,7 @@ function buildMemberRecordsFromSheet(rows, source, rowOffset){
       startedRepayment, zeroRepayments, missedMoratorium, isCompleted, isDefaulter, lokosId,
       status: r[COL.status]||'Not started',
       schedule, sourceKey: source.key,
+      tranches: tranches.map(t=>({month:t.month, amount:Math.round(t.amount*100)/100})), mprInterest: Math.round(interestTotal),
     });
   });
   return result;
@@ -2059,10 +2097,12 @@ document.querySelectorAll('.nav-item').forEach(item=>{
     document.getElementById('pageSub').textContent = PAGE_DESC[page] || '';
     window.scrollTo({top:0});
     fitKpis();
+    if(page==='schedcheck'){ try{ scInit(); renderScCalc(); renderSchedCheck(); }catch(e){ console.error(e); } }
   });
 });
 // One-line description under each page title.
 const PAGE_DESC = {
+  schedcheck: 'Official repayment schedule: what should be repaid, what is due, and what the MPR sheets show',
   overview: 'Headline figures for all PGs and members in view',
   geography: 'Totals split by district, block, category and sub-activity',
   pgwise: 'Every PG with its disbursement, repayment and defaulters',
@@ -2457,6 +2497,7 @@ function render(){
   renderMemberTable();
   renderDefTable();
   renderAnomalies();
+  try{ const sp = document.getElementById('page-schedcheck'); if(sp && sp.classList.contains('active')) renderSchedCheck(); }catch(e){ console.error(e); }
   renderGeography(filtered);
   renderPending();
   renderActivitySummary(filtered);
@@ -3296,6 +3337,216 @@ const XLX = (function(){
 })();
 window.XLX = XLX;
 
+
+// ===== Official repayment schedule (from "Repayment Schedule (TRESP).xlsx") =====
+// Every plan is {P:[principal for month 1, 2, ...], I:[interest for month 1, 2, ...]}; month 1 = month of the first disbursement.
+const SC_RATE = 0.03;
+const SC_ARDD = {
+  PPU: { build:[0,500,500,500,500,500,1000,1000,1000,1000,1000,1000,1500,1500,1500,1500], tail:14 },
+  GPU: { build:[0,500,500,500,500,500,1000,1000,1000,1000,1000,1000,1500,1500,1500,1500], tail:14 },
+  GRU: { build:[0,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300], tail:9 },
+  PFU: { build:[0,100,100,100,100,100,100,0,100,100,100,100,100,100,100], tail:9 },   // no instalment in month 8
+};
+// Standard disbursements of one unit (column "Loan Amount" of each ARDD sheet), used by the calculator.
+const SC_STD_DISB = {"GPU": {"1": 35000, "3": 61000, "4": 1000, "5": 1000, "6": 1000, "7": 1000, "8": 1000, "9": 1500, "10": 1500, "11": 1500, "12": 1500, "13": 2000, "14": 2000, "15": 2000, "16": 2475}, "GRU": {"1": 7000, "3": 21900, "4": 300, "5": 300, "6": 300, "7": 300, "8": 300, "9": 400, "10": 400, "11": 400, "12": 400, "13": 646, "14": 646, "15": 646, "16": 647}, "PPU": {"1": 76500, "3": 25000, "4": 5000, "5": 5000, "6": 11500, "7": 6000, "8": 7000, "9": 7000, "10": 7000, "11": 7000, "12": 7000, "13": 8000, "14": 8000, "15": 8000, "16": 8930}, "PFU": {"1": 11250, "9": 8000, "10": 1500, "11": 1500, "12": 8500, "13": 2620, "14": 3000, "15": 3000}};
+function scAmortPlan(received, startMonth, n, divisor, fixedPrin){
+  const P = [], I = [];
+  for(let m=1;m<startMonth;m++){ P.push(0); I.push(0); }
+  let bal = received;
+  for(let k=0;k<n;k++){
+    const prin = fixedPrin ? (k<fixedPrin.length ? Math.min(fixedPrin[k], bal) : bal) : (k===n-1 ? bal : Math.round(received/n));
+    P.push(prin); I.push(bal*SC_RATE/divisor); bal -= prin;
+  }
+  return {P, I};
+}
+function scLivestockPlan(prod, tranches){
+  const def = SC_ARDD[prod], B = def.build.length, T = B + def.tail, r = SC_RATE/12;
+  const disb = new Array(T+2).fill(0);
+  tranches.forEach(t=>{ let m = Math.min(Math.max(t.month,1),T); if(prod==='PFU' && m>=3 && m<=8) m = 9; disb[m] += t.amount; });
+  const P = new Array(T).fill(0), I = new Array(T).fill(0), D = new Array(T+1).fill(0), E = new Array(T+1).fill(0);
+  D[1] = disb[1];
+  let tailPrin = null;
+  for(let m=2;m<=T;m++){
+    const quirk = prod==='PFU' && m>=3 && m<=8;               // PFU sheet: balance and interest stay at the month-2 figures until month 9
+    if(prod==='PFU' && m===8){ continue; }                    // nothing falls due in month 8
+    const prevD = quirk || (prod==='PFU' && m===9) ? D[2] : D[m-1];
+    const prevE = (prod==='PFU' && m===9) ? E[2] : E[m-1];
+    if(!quirk) D[m] = disb[m] + prevD - prevE; else D[m] = D[2];
+    const F = prevD * r;
+    let Em, G;
+    if(m<=B){ G = def.build[m-1]; Em = G - F; }
+    else { if(tailPrin===null) tailPrin = D[m]/def.tail; Em = tailPrin; G = Em + F; }
+    E[m] = Em; P[m-1] = Em; I[m-1] = F;
+  }
+  return {P, I};
+}
+// product: 'Agri' | 'Polyculture' | 'Nursery' | 'PPU' | 'PFU' | 'GPU' | 'GRU'
+function scPlan(product, received, tranches){
+  if(!product || !(received>0)) return null;
+  if(product==='Agri') return scAmortPlan(received, 5, 8, 8);
+  if(product==='Polyculture') return scAmortPlan(received, 4, 9, 9);
+  if(product==='Nursery') return scAmortPlan(received, 4, 3, 6, [500,500]);
+  if(SC_ARDD[product]) return scLivestockPlan(product, (tranches&&tranches.length) ? tranches : [{month:1, amount:received}]);
+  return null;
+}
+
+// ===== Schedule check: the official schedule vs what the MPR sheets show =====
+const SC_CROPS = [["Turmeric", 42867], ["Ginger", 49121], ["Black Pepper", 18697], ["Pineapple", 27884], ["Brinjal", 17166], ["Chilli", 17870], ["Bitter Gourd", 24668], ["Ashgourd", 17402], ["Bottle gaurd", 22203], ["Pumpkin", 17643], ["Maize", 13457], ["Mustard", 10427], ["Sesame", 8756], ["Black gram", 6930], ["Arhar", 7443], ["Foxtail millet", 9623], ["LadiesFinger", 20268]];
+const SC_TYPES = [['Agri-Horti','Agri'],['Nursery','Nursery'],['Polyculture','Polyculture'],['Polyculture with high value','Polyculture'],['PPU','PPU'],['PFU','PFU'],['GPU','GPU'],['GRU','GRU']];
+const SC_DEFAULT_AMT = {'Agri-Horti':42867, Nursery:20000, Polyculture:32000, 'Polyculture with high value':31200};
+const scMon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const scFmt = d => d ? `${String(d.getDate()).padStart(2,'0')}-${scMon[d.getMonth()]}-${d.getFullYear()}` : '';
+const scIso2D = iso => iso ? new Date(+iso.slice(0,4), +iso.slice(5,7)-1, +iso.slice(8,10)) : null;
+const scAddMonths = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth()+n, 1); const last = new Date(x.getFullYear(), x.getMonth()+1, 0).getDate(); x.setDate(Math.min(d.getDate(), last)); return x; };
+// Completed months between the first disbursement and the reporting date (negative = disbursement is in the future).
+function scMonthsDone(d, asOf){ let n = (asOf.getFullYear()-d.getFullYear())*12 + (asOf.getMonth()-d.getMonth()); if(asOf.getDate() < d.getDate()) n--; return n; }
+const scSum = (a, k) => a.reduce((s,v)=>s+(k?v[k]:v),0);
+// Everything the official schedule says for one member, set against what the MPR sheet shows.
+function scEvalMember(m, asOf, tol, opts){
+  const plan = scPlan(m.product, m.received, m.tranches);
+  if(!plan) return null;
+  const T = plan.P.length, tot = scSum(plan.P) + scSum(plan.I), intTot = scSum(plan.I);
+  const disb = scIso2D(m.disbDate), done = disb ? scMonthsDone(disb, asOf) : null;
+  const upto = done===null ? null : Math.max(0, Math.min(done, T));
+  const duePrin = upto===null ? null : scSum(plan.P.slice(0,upto)), dueInt = upto===null ? null : scSum(plan.I.slice(0,upto));
+  const dueTill = upto===null ? null : duePrin + dueInt;
+  const ent = (m.schedule||[]).map(c=>({n:c.month, p:c.prin||0, i:c.int||0, t:(c.prin||0)+(c.int||0), date:c.paidDate}));
+  const entTotal = scSum(ent,'t'), entPrin = scSum(ent,'p');
+  const collected = m.paid || 0;
+  const r = {product:m.product, total:tot, interestTotal:intTot, months:T, done, dueTill, duePrin, dueInt, schedOutPrin: upto===null ? null : m.received - duePrin,
+    collected, entTotal, entPrin, overdue: dueTill===null ? null : Math.max(dueTill - collected, 0), balance: Math.max(tot - collected, 0),
+    actualOutPrin: m.received - entPrin, issues:[], monthRows:[], plan};
+  // 1. Totals and the demand column
+  if(upto===null) r.issues.push('No disbursement date');
+  if(m.demandKnown && dueTill!==null && Math.abs(m.demand - dueTill) > tol) r.issues.push(`Demand (AB) is ${Math.round(m.demand).toLocaleString('en-IN')}, should be ${Math.round(dueTill).toLocaleString('en-IN')}`);
+  if(!m.demandKnown && dueTill!==null && dueTill>0) r.issues.push('Demand (AB) not entered: should be ' + Math.round(dueTill).toLocaleString('en-IN'));
+  if(m.mprInterest!=null && Math.abs(m.mprInterest - intTot) > tol) r.issues.push(`Total interest is ${Math.round(m.mprInterest).toLocaleString('en-IN')}, should be ${Math.round(intTot).toLocaleString('en-IN')}`);
+  if(m.outstanding!=null && m.outstanding>0 && Math.abs(m.outstanding - r.actualOutPrin) > tol) r.issues.push(`Outstanding (AH) is ${Math.round(m.outstanding).toLocaleString('en-IN')}, should be ${Math.round(r.actualOutPrin).toLocaleString('en-IN')}`);
+  if(Math.abs(collected - entTotal) > tol && entTotal>0) r.issues.push(`Total paid is ${Math.round(collected).toLocaleString('en-IN')} but the monthly entries add up to ${Math.round(entTotal).toLocaleString('en-IN')}`);
+  if(collected > tot + tol) r.issues.push('Repaid more than the whole loan with interest');
+  // 2. Month by month: what should have been entered and what is entered
+  const lastEntry = ent.reduce((mx,e)=>e.t>tol ? Math.max(mx,e.n) : mx, 0);
+  const N = Math.max(upto||0, lastEntry);
+  for(let n=1;n<=N;n++){
+    const eP = n<=T ? plan.P[n-1] : 0, eI = n<=T ? plan.I[n-1] : 0, e = eP + eI;
+    const x = ent.find(c=>c.n===n) || {p:0,i:0,t:0,date:null};
+    let issue = null;
+    if(e > tol && x.t <= tol){ if(opts.unpaid || n < lastEntry) issue = 'Not entered'; }
+    else if(e <= tol && x.t > tol) issue = 'Entered, but nothing is due';
+    else if(e > tol && Math.abs(x.t - e) > tol) issue = x.t > e ? 'More than due' : 'Less than due';
+    else if(e > tol && Math.abs(x.p - eP) > tol) issue = 'Principal / interest split differs';
+    if(issue) r.monthRows.push({n, due: disb ? scAddMonths(disb, n) : null, eP, eI, e, xP:x.p, xI:x.i, xT:x.t, date:x.date, issue});
+  }
+  const real = r.monthRows.filter(x=>x.issue!=='Not entered');
+  if(real.length) r.issues.push(`${real.length} monthly entr${real.length>1?'ies differ':'y differs'} from the schedule`);
+  const miss = r.monthRows.length - real.length; if(miss) r.issues.push(`${miss} month${miss>1?'s':''} due but not entered`);
+  r.hasMistake = r.issues.some(s=>!/^No disbursement date$/.test(s));
+  return r;
+}
+
+// ---- Schedule check page ----
+const scEl = id => document.getElementById(id);
+const scN = v => (v==null || isNaN(v)) ? '' : Math.round(v).toLocaleString('en-IN');
+let _scInit = false;
+function scInit(){
+  if(_scInit) return; _scInit = true;
+  scEl('scType').innerHTML = SC_TYPES.map(([l])=>`<option>${l}</option>`).join('');
+  scEl('scCrop').innerHTML = '<option value="">(choose a crop to fill the amount)</option>' + SC_CROPS.map(([n,a])=>`<option value="${a}">${n} - ${a.toLocaleString('en-IN')}</option>`).join('');
+  const t = new Date(); scEl('scAsOf').value = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
+  scTypeChanged();
+}
+function scProductOf(label){ return (SC_TYPES.find(x=>x[0]===label)||[])[1]; }
+function scTypeChanged(){
+  const label = scEl('scType').value, prod = scProductOf(label), ardd = !!SC_STD_DISB[prod];
+  scEl('scCropBox').style.display = prod==='Agri' ? '' : 'none';
+  scEl('scAmt').disabled = ardd;
+  scEl('scAmt').value = ardd ? Object.values(SC_STD_DISB[prod]).reduce((a,b)=>a+b,0) : (SC_DEFAULT_AMT[label]||'');
+  scEl('scArddNote').style.display = ardd ? '' : 'none';
+}
+function scAsOfDate(){ const v = scEl('scAsOf').value; return v ? new Date(+v.slice(0,4), +v.slice(5,7)-1, +v.slice(8,10)) : new Date(); }
+function renderScCalc(){
+  scInit();
+  const label = scEl('scType').value, prod = scProductOf(label), asOf = scAsOfDate();
+  const ardd = SC_STD_DISB[prod]; let amt = +scEl('scAmt').value || 0;
+  const tr = ardd ? Object.entries(ardd).map(([m,a])=>({month:+m, amount:a})) : null;
+  if(ardd) amt = tr.reduce((s,t)=>s+t.amount,0);
+  const plan = scPlan(prod, amt, tr);
+  if(!plan){ scEl('sc-calc-kpis').innerHTML = ''; scEl('sc-calc-table').innerHTML = '<tr><td>Enter a loan amount.</td></tr>'; return; }
+  const dv = scEl('scDisb').value, disb = dv ? new Date(+dv.slice(0,4), +dv.slice(5,7)-1, +dv.slice(8,10)) : null;
+  const T = plan.P.length, done = disb ? scMonthsDone(disb, asOf) : null, upto = done===null ? null : Math.max(0, Math.min(done, T));
+  const tot = scSum(plan.P)+scSum(plan.I), dueP = upto===null?null:scSum(plan.P.slice(0,upto)), dueI = upto===null?null:scSum(plan.I.slice(0,upto));
+  const paidTxt = scEl('scPaid').value, paid = paidTxt==='' ? null : +paidTxt;
+  const card = (v,l,s) => `<div class="kpi-card"><div class="kpi-value">${v}</div><div class="kpi-label">${l}</div><div class="kpi-label">${s||''}</div></div>`;
+  let k = card('&#8377;'+scN(tot), '1. Total repayment to be done', `Principal &#8377;${scN(scSum(plan.P))} + interest &#8377;${scN(scSum(plan.I))} over ${T} months`);
+  k += upto===null ? card('-', '2. Should have been collected till date', 'Enter the disbursement date') : card('&#8377;'+scN(dueP+dueI), '2. Should have been collected till date', `${Math.max(done,0)} completed months (${upto>=T?'loan period over':'instalments up to month '+upto}); principal &#8377;${scN(dueP)}, interest &#8377;${scN(dueI)}`);
+  k += upto===null ? card('-', '3. Outstanding', 'Enter the disbursement date') : card('&#8377;'+scN(amt-dueP), '3. Outstanding loan (principal) as per schedule', `Still to be repaid in total: &#8377;${scN(tot-dueP-dueI)}`);
+  if(paid!==null && upto!==null) k += card('&#8377;'+scN(Math.max(dueP+dueI-paid,0)), 'Overdue (due till date - collected)', `Collected &#8377;${scN(paid)}; balance of whole loan &#8377;${scN(Math.max(tot-paid,0))}`);
+  scEl('sc-calc-kpis').innerHTML = k;
+  let cumP = 0, cumT = 0, h = '<thead><tr><th>Month</th><th>Falls due on</th><th style="text-align:right">Principal</th><th style="text-align:right">Interest</th><th style="text-align:right">Total instalment</th><th style="text-align:right">Cumulative due</th><th style="text-align:right">Outstanding principal after this month</th></tr></thead><tbody>';
+  for(let n=1;n<=T;n++){
+    cumP += plan.P[n-1]; cumT += plan.P[n-1]+plan.I[n-1];
+    const isDue = upto!==null && n<=upto, tt = plan.P[n-1]+plan.I[n-1];
+    h += `<tr style="${isDue?'background:var(--blue-light);':''}${tt===0?'color:var(--text-dim);':''}"><td>${n}${isDue?' (due)':''}</td><td>${disb?scFmt(scAddMonths(disb,n)):'-'}</td><td style="text-align:right">${scN(plan.P[n-1])}</td><td style="text-align:right">${(plan.I[n-1]).toFixed(2)}</td><td style="text-align:right;font-weight:600;">${tt?tt.toFixed(2):'0'}</td><td style="text-align:right">${scN(cumT)}</td><td style="text-align:right">${scN(amt-cumP)}</td></tr>`;
+  }
+  scEl('sc-calc-table').innerHTML = h + '</tbody>';
+}
+let _sc = null, _scMemPage = 0, _scMonPage = 0;
+function renderSchedCheck(){
+  scInit();
+  const asOf = scAsOfDate(), tol = Math.max(0, +scEl('scTol').value || 0), opts = {unpaid: scEl('scUnpaid').checked};
+  const ms = (typeof getFiltered==='function' ? getFiltered() : (DATA.members||[])).filter(m=>m.product && m.received>0);
+  const rows = [], monthRows = [], byBlock = {};
+  let noDisb = 0;
+  ms.forEach(m=>{
+    const r = scEvalMember(m, asOf, tol, opts); if(!r) return;
+    rows.push({m, r}); if(r.dueTill===null) noDisb++;
+    const b = byBlock[m.block] || (byBlock[m.block] = {district:m.district, block:m.block, n:0, total:0, due:0, coll:0, over:0, dem:0, demOff:0, wrongDem:0, wrongEnt:0, noDisb:0});
+    b.n++; b.total += r.total; b.coll += m.paid||0;
+    if(r.dueTill===null) b.noDisb++; else { b.due += r.dueTill; b.over += r.overdue; if(m.demandKnown){ b.dem += m.demand; b.demOff += r.dueTill; if(Math.abs(m.demand-r.dueTill)>tol) b.wrongDem++; } }
+    if(r.monthRows.some(x=>x.issue!=='Not entered')) b.wrongEnt++;
+    r.monthRows.forEach(x=>monthRows.push({m, r, x}));
+  });
+  _sc = {rows, monthRows, byBlock, asOf, tol, noDisb}; _scMemPage = 0; _scMonPage = 0;
+  const A = Object.values(byBlock).reduce((a,b)=>{ ['n','total','due','coll','over','dem','demOff','wrongDem','wrongEnt','noDisb'].forEach(k=>a[k]+=b[k]); return a; }, {n:0,total:0,due:0,coll:0,over:0,dem:0,demOff:0,wrongDem:0,wrongEnt:0,noDisb:0});
+  const card = (v,l,s) => `<div class="kpi-card"><div class="kpi-value">${v}</div><div class="kpi-label">${l}</div><div class="kpi-label">${s||''}</div></div>`;
+  scEl('sc-kpis').innerHTML = card(scN(A.n),'Members checked','with a loan and a known loan type') + card('&#8377;'+scN(A.total),'Total repayment to be done','official schedule, all loans') + card('&#8377;'+scN(A.due),'Should have been collected till date',scFmt(asOf)) + card('&#8377;'+scN(A.coll),'Collected (Total paid in MPR)','') + card('&#8377;'+scN(A.over),'Outstanding (overdue)','due till date minus collected, member by member') + card(scN(A.wrongDem),'Members whose MPR demand is wrong','difference above &#8377;'+tol+(A.noDisb?`; ${scN(A.noDisb)} have no disbursement date`:'')) + card(scN(A.wrongEnt),'Members with a wrong monthly entry','amount, split or month differs from the schedule');
+  const bl = Object.values(byBlock).sort((a,b)=>(a.district||'').localeCompare(b.district||'')||a.block.localeCompare(b.block));
+  scEl('sc-block').innerHTML = bl.map(b=>`<tr><td>${b.district||''}</td><td>${b.block}</td><td style="text-align:right">${scN(b.n)}</td><td style="text-align:right">${scN(b.total)}</td><td style="text-align:right">${scN(b.due)}</td><td style="text-align:right">${scN(b.coll)}</td><td style="text-align:right;font-weight:600;">${scN(b.over)}</td><td style="text-align:right">${scN(b.dem)}</td><td style="text-align:right;${b.dem-b.demOff?'color:var(--red);':''}">${scN(b.dem-b.demOff)}</td><td style="text-align:right">${scN(b.wrongDem)}</td><td style="text-align:right">${scN(b.wrongEnt)}</td><td style="text-align:right">${scN(b.noDisb)}</td></tr>`).join('')
+    + `<tr style="font-weight:700;background:var(--blue-light)"><td colspan="2">Total</td><td style="text-align:right">${scN(A.n)}</td><td style="text-align:right">${scN(A.total)}</td><td style="text-align:right">${scN(A.due)}</td><td style="text-align:right">${scN(A.coll)}</td><td style="text-align:right">${scN(A.over)}</td><td style="text-align:right">${scN(A.dem)}</td><td style="text-align:right">${scN(A.dem-A.demOff)}</td><td style="text-align:right">${scN(A.wrongDem)}</td><td style="text-align:right">${scN(A.wrongEnt)}</td><td style="text-align:right">${scN(A.noDisb)}</td></tr>`;
+  scRenderMembers(); scRenderMonths();
+}
+function scMemberList(){
+  const only = scEl('scOnly').checked;
+  return _sc.rows.filter(x=>!only || x.r.hasMistake).sort((a,b)=>(b.r.hasMistake-a.r.hasMistake) || ((b.r.overdue||0)-(a.r.overdue||0)));
+}
+function scRenderMembers(){
+  const list = scMemberList(), pp = 100, mx = Math.max(0, Math.ceil(list.length/pp)-1); _scMemPage = Math.min(_scMemPage, mx);
+  scEl('sc-mem-info').textContent = `${scN(list.length)} members - page ${_scMemPage+1} of ${mx+1}`;
+  scEl('sc-mem').innerHTML = list.slice(_scMemPage*pp, _scMemPage*pp+pp).map(({m,r})=>`<tr><td>${m.block}</td><td>${m.pgCategory}</td><td>${m.pg}</td><td>${m.member}</td><td>${m.tab||''}</td><td>${m.sheetRow||''}</td><td>${m.subActivity}</td><td style="text-align:right">${scN(m.received)}</td><td>${m.disbDate?scFmt(scIso2D(m.disbDate)):'-'}</td><td style="text-align:right">${r.done===null?'':Math.max(r.done,0)}</td><td style="text-align:right">${scN(r.total)}</td><td style="text-align:right">${scN(r.dueTill)}</td><td style="text-align:right">${scN(m.paid)}</td><td style="text-align:right;font-weight:600;">${scN(r.overdue)}</td><td style="text-align:right">${scN(r.balance)}</td><td style="text-align:right">${m.demandKnown?scN(m.demand):'-'}</td><td style="white-space:normal;min-width:260px;">${r.issues.join('<br>')}</td></tr>`).join('');
+}
+function scRenderMonths(){
+  const list = _sc.monthRows, pp = 100, mx = Math.max(0, Math.ceil(list.length/pp)-1); _scMonPage = Math.min(_scMonPage, mx);
+  scEl('sc-mon-info').textContent = `${scN(list.length)} monthly entries to check - page ${_scMonPage+1} of ${mx+1}`;
+  scEl('sc-mon').innerHTML = list.slice(_scMonPage*pp, _scMonPage*pp+pp).map(({m,x})=>`<tr><td>${m.block}</td><td>${m.pgCategory}</td><td>${m.pg}</td><td>${m.member}</td><td>${m.tab||''}</td><td>${m.sheetRow||''}</td><td>${m.subActivity}</td><td style="text-align:right">${x.n}</td><td>${scFmt(x.due)}</td><td style="text-align:right">${scN(x.eP)}</td><td style="text-align:right">${scN(x.eI)}</td><td style="text-align:right;font-weight:600;">${scN(x.e)}</td><td style="text-align:right">${scN(x.xP)}</td><td style="text-align:right">${scN(x.xI)}</td><td style="text-align:right;font-weight:600;">${scN(x.xT)}</td><td style="text-align:right;color:${x.xT-x.e<0?'var(--red)':'var(--green)'};">${scN(x.xT-x.e)}</td><td>${x.issue}</td></tr>`).join('');
+}
+function scMemPage(d){ _scMemPage = Math.max(0,_scMemPage+d); scRenderMembers(); }
+function scMonPage(d){ _scMonPage = Math.max(0,_scMonPage+d); scRenderMonths(); }
+function exportSchedCheck(){
+  if(!window.XLX || !_sc){ alert('Open the page and wait for the check to finish first.'); return; }
+  const {rows, monthRows, byBlock, asOf, tol} = _sc, note = `Reporting date ${scFmt(asOf)}; differences up to Rs ${tol} ignored. Official schedule: Repayment Schedule (TRESP).`;
+  const r2 = v => v==null ? '' : Math.round(v*100)/100;
+  const blocks = Object.values(byBlock).sort((a,b)=>(a.district||'').localeCompare(b.district||'')||a.block.localeCompare(b.block)).map(b=>({District:b.district||'', Block:b.block, 'Members Checked':b.n, 'Total Repayment To Be Done':r2(b.total), 'Should Have Been Collected Till Date':r2(b.due), 'Collected (MPR)':r2(b.coll), 'Outstanding (Overdue)':r2(b.over), 'MPR Demand (AB)':r2(b.dem), 'MPR Demand Minus Schedule':r2(b.dem-b.demOff), 'Members With Wrong Demand':b.wrongDem, 'Members With Wrong Monthly Entry':b.wrongEnt, 'No Disbursement Date':b.noDisb}));
+  const mem = scMemberList().map(({m,r})=>({District:m.district, Block:m.block, Category:m.pgCategory, Member:m.member, PG:m.pg, 'Sheet Tab':m.tab||'', 'Sheet Row':m.sheetRow||'', 'Loan Type':m.subActivity, 'Loan Received':m.received, 'Disbursement Date':m.disbDate||'', 'Months Completed':r.done===null?'':Math.max(r.done,0),
+    'Total Repayment To Be Done':r2(r.total), 'Of Which Interest':r2(r.interestTotal), 'Should Have Been Collected Till Date':r2(r.dueTill), 'Collected (Total Paid In MPR)':r2(m.paid), 'Outstanding (Overdue)':r2(r.overdue), 'Balance Of Whole Loan':r2(r.balance), 'Outstanding Principal As Per Schedule':r2(r.schedOutPrin), 'Outstanding Principal As Per Collections':r2(r.actualOutPrin),
+    'MPR Demand (AB)':m.demandKnown?m.demand:'', 'MPR Outstanding (AH)':m.outstanding==null?'':m.outstanding, 'MPR Total Interest':m.mprInterest==null?'':m.mprInterest, 'What Is Wrong':r.issues.join('; ')}));
+  const mon = monthRows.map(({m,x})=>({District:m.district, Block:m.block, Category:m.pgCategory, Member:m.member, PG:m.pg, 'Sheet Tab':m.tab||'', 'Sheet Row':m.sheetRow||'', 'Loan Type':m.subActivity, Month:x.n, 'Falls Due On':x.due?isoDate(x.due):'', 'Should Be: Principal':r2(x.eP), 'Should Be: Interest':r2(x.eI), 'Should Be: Total':r2(x.e), 'Entered: Principal':r2(x.xP), 'Entered: Interest':r2(x.xI), 'Entered: Total':r2(x.xT), 'Entered Minus Should Be':r2(x.xT-x.e), 'Entered On':x.date||'', Issue:x.issue}));
+  const wb = XLX.utils.book_new();
+  XLX.utils.book_append_sheet(wb, buildExportSheet(blocks,'scBlock',note), 'Block-wise');
+  XLX.utils.book_append_sheet(wb, buildExportSheet(mem,'scMember',note), 'Members');
+  XLX.utils.book_append_sheet(wb, buildExportSheet(mon,'scMonth',note), 'Month-wise entries');
+  XLX.writeFile(wb, `TRESP_Schedule_Check_${isoDate(new Date())}.xlsx`);
+}
+
 function exportAnomaly(which){
   const {rows, filename} = anomalyExportRows(which);
   if(!rows || !rows.length){ alert('No rows to export for this check.'); return; }
@@ -3351,6 +3602,9 @@ function anomalyExportRows(which){
 // Every Excel export starts with a heading block: what the data is, the filters applied, and when it is from.
 const EXPORT_TITLES = {
   allAnomalies: 'All anomalies: summary',
+  scBlock: 'Schedule check: block-wise',
+  scMember: 'Schedule check: members',
+  scMonth: 'Schedule check: month-wise entries',
   recBlock: 'Rectification tracker: block-wise',
   recType: 'Rectification tracker: by anomaly type',
   recMatrix: 'Rectification tracker: block x anomaly type',
