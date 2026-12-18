@@ -279,6 +279,7 @@ tbody tr:hover td{background:var(--blue-light);}
       <div class="nav-section">Members &amp; loans</div>
       <div class="nav-item" data-page="members">👥 Members</div>
       <div class="nav-item" data-page="defaulters">⚠️ Defaulters</div>
+      <div class="nav-item" data-page="activity">&#127807; Activity status</div>
       <div class="nav-item" data-page="pending">⏳ Sanctioned vs Disbursed</div>
       <div class="nav-section">Tracking</div>
       <div class="nav-item" data-page="tracking">📅 Data Tracking</div>
@@ -955,6 +956,12 @@ tbody tr:hover td{background:var(--blue-light);}
         <div class="hint-box"><b>Nursery:</b> interest is balance &times; 3% &divide; 6 in the schedule sheet (the dashboard's older model uses &divide; 3, double the interest). <b>GPU:</b> the instalment in month 12 is &#8377;1,000 (older model &#8377;1,001). <b>PFU:</b> the schedule has instalments of &#8377;100 in months 2-7 and 9-15, nothing in month 8, then 9 equal principal months (24 months in all); the older model has 18 months. This page always uses the schedule sheet. Two rows of the schedule sheet itself look wrong and were not copied: <b>Chilli</b> (title says &#8377;17,870 but the table is worked out on &#8377;40,000) and <b>Arhar</b> (interest is 1% of the balance instead of 3% &divide; 8). Agri-Horti loans here use the same rule as the other 15 crops.</div>
       </div>
 
+            <div class="page" id="page-activity">
+        <div class="hint-box">For every member who received a loan, in each sector: has the <b>activity started</b>, what was done <b>after receiving the cash</b> (1st tranche activity), which <b>items were given in kind</b> (2nd tranche materials), and a separate indicator for each activity column of the sheet &mdash; <b>Fishery: columns CN to CW (CV left out)</b>, <b>Agri-Horti: CW to DF (DE left out)</b>, <b>Livestock: EG to EP (EO left out)</b>. A column counts as done when it holds an entry other than No / Nil / 0 / blank. The headings are read from the sheets themselves. The page follows the filters at the top.</div>
+        <div class="table-toolbar"><button class="export-btn" onclick="exportActivity()">&#11015; Export to Excel (summary, block-wise and members, for each sector)</button></div>
+        <div id="act-body"></div>
+      </div>
+
       <div class="page" id="page-dataquality">
         <div class="section-title">Naming inconsistencies found</div>
         <div class="hint-box">VC and CLF names in the source sheets were inconsistently cased/spelled. These were normalized for filtering in this dashboard, but the underlying sheets should be corrected at the source.</div>
@@ -1496,6 +1503,15 @@ function buildMemberRecordsFromSheet(rows, source, rowOffset){
   const tab = TAB_NAMES[source.sheetId+'|'+source.gid] || `${source.block} ${source.category}`;
   const subActOf = r => subActivityFor(source.category, r[COL.tenure]);
   const colLetter = i => { let s=''; i++; while(i>0){ const m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=Math.floor((i-1)/26); } return s; };
+  // Activity indicator columns of each sector (one column each; one column inside each range is not needed):
+  // Fishery CN-CW without CV, Agri-Horti CW-DF without DE, Livestock EG-EP without EO.
+  const letterIdx = L => L.split('').reduce((a,c)=>a*26 + c.charCodeAt(0)-64, 0) - 1;
+  const IND_RANGES = {'Fishery':['CN','CW','CV'], 'Agri-Horti':['CW','DF','DE'], 'Livestock':['EG','EP','EO']};
+  const indIdx = []; const indRange = IND_RANGES[source.category];
+  if(indRange){ for(let i=letterIdx(indRange[0]); i<=letterIdx(indRange[1]); i++) if(i!==letterIdx(indRange[2])) indIdx.push(i); }
+  const labelsAll = headerLabels(rows.slice(0, rowOffset));
+  result.indLabels = indIdx.map(i=>({col: colLetter(i), label: (labelsAll[i]||'').replace(/\s+/g,' ').trim()}));
+  const cellText = v => (v==null ? '' : String(v)).replace(/\s+/g,' ').trim();
   // Some sheets (e.g. Jampuijala) leave VC/CLF/PG blank on every row after the first member of a
   // group — a merged cell in the sheet UI that the CSV export doesn't repeat. Carry the last
   // non-blank value down so every member still gets tagged with the right PG/VC/CLF.
@@ -1759,6 +1775,7 @@ function buildMemberRecordsFromSheet(rows, source, rowOffset){
       status: r[COL.status]||'Not started',
       schedule, sourceKey: source.key,
       tranches: tranches.map(t=>({month:t.month, amount:Math.round(t.amount*100)/100})), mprInterest: Math.round(interestTotal),
+      actCash: cellText(r[COL.actCash]), materials: cellText(r[COL.materials]), ind: indIdx.map(i=>cellText(r[i])),
     });
   });
   return result;
@@ -1964,18 +1981,19 @@ async function syncAll(manual){
   document.getElementById('syncProgressBox').style.display = 'block';
   updateSyncProgress(0, SOURCES.length);
 
-  let allMembers = [], allDataNoName = [], allPgNoMembers = [], allPending = [], allUMismatch = [], allOrphan = [], allFormulaErrors = [], allRoster = [], layouts = [], ok=0, fail=0;
+  let allIndLabels = {}, allMembers = [], allDataNoName = [], allPgNoMembers = [], allPending = [], allUMismatch = [], allOrphan = [], allFormulaErrors = [], allRoster = [], layouts = [], ok=0, fail=0;
   await runPool(SOURCES, 6, async(src)=>{
     try{
       const { text, via } = await fetchCsvForSource(src);
       const parsed = Papa.parse(text, {skipEmptyLines:false});
       const rowOffset = via==='published' ? 3 : 1;
-      const { members, dataNoName, pgNoMembers, pending, uMismatch, orphan, formulaErrors, roster, layout, badShape } = buildMemberRecordsFromSheet(parsed.data, src, rowOffset);
+      const { members, dataNoName, pgNoMembers, pending, uMismatch, orphan, formulaErrors, roster, layout, badShape, indLabels } = buildMemberRecordsFromSheet(parsed.data, src, rowOffset);
       if(badShape){
         sourceStatus[src.key] = {ok:false, rows:0, via, error:`Unexpected column count (${badShape}) — sheet layout may have changed`, district:src.district, block:src.block, category:src.category, syncedAt:new Date().toISOString()};
         fail++; return;
       }
       allMembers = allMembers.concat(members);
+      if(indLabels && indLabels.length && (!allIndLabels[src.category] || !allIndLabels[src.category].some(x=>x.label))) allIndLabels[src.category] = indLabels;
       allDataNoName = allDataNoName.concat(dataNoName);
       allPgNoMembers = allPgNoMembers.concat(pgNoMembers||[]);
       allPending = allPending.concat(pending||[]);
@@ -1996,6 +2014,7 @@ async function syncAll(manual){
   const newData = aggregate(allMembers, allDataNoName, allPending, allUMismatch, allOrphan);
   (newData.anomalies = newData.anomalies || {}).pgNoMembers = allPgNoMembers;
   newData.formulaErrors = allFormulaErrors;
+  newData.indLabels = allIndLabels;
   newData.roster = allRoster;
   newData.sheetLayouts = layoutAnomalies(layouts);
   await trackReady;
@@ -2097,11 +2116,13 @@ document.querySelectorAll('.nav-item').forEach(item=>{
     document.getElementById('pageSub').textContent = PAGE_DESC[page] || '';
     window.scrollTo({top:0});
     fitKpis();
+    if(page==='activity'){ try{ renderActivity(); }catch(e){ console.error(e); } }
     if(page==='schedcheck'){ try{ scInit(); renderScCalc(); renderSchedCheck(); }catch(e){ console.error(e); } }
   });
 });
 // One-line description under each page title.
 const PAGE_DESC = {
+  activity: 'Sector-wise activity status after receiving cash, items given in kind, and an indicator for each activity column',
   schedcheck: 'Official repayment schedule: what should be repaid, what is due, and what the MPR sheets show',
   overview: 'Headline figures for all PGs and members in view',
   geography: 'Totals split by district, block, category and sub-activity',
@@ -2497,6 +2518,7 @@ function render(){
   renderMemberTable();
   renderDefTable();
   renderAnomalies();
+  try{ const ap = document.getElementById('page-activity'); if(ap && ap.classList.contains('active')) renderActivity(); }catch(e){ console.error(e); }
   try{ const sp = document.getElementById('page-schedcheck'); if(sp && sp.classList.contains('active')) renderSchedCheck(); }catch(e){ console.error(e); }
   renderGeography(filtered);
   renderPending();
@@ -3547,6 +3569,90 @@ function exportSchedCheck(){
   XLX.writeFile(wb, `TRESP_Schedule_Check_${isoDate(new Date())}.xlsx`);
 }
 
+
+// ===== Activity status: activity started, what was done with the cash, items given in kind, one indicator per column =====
+const ACT_SECTORS = ['Agri-Horti','Fishery','Livestock'];
+// Cells that mean "not done". Anything else in an indicator column (Yes, a date, a number above 0, any text) counts as done.
+const actNotDone = v => { const s = String(v==null?'':v).trim().toLowerCase(); return !s || /^(no|nil|none|n\.?\s?a\.?|not (yet )?(started|done|applicable|available)|pending|x|-+|0+(\.0+)?)$/.test(s) || /^#/.test(s); };
+const actDone = v => !actNotDone(v);
+const actPct = (a,b) => b>0 ? (a/b*100).toFixed(1)+'%' : '-';
+const actEsc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function actLabels(sector, n){
+  const L = ((DATA||{}).indLabels||{})[sector] || [];
+  return Array.from({length:n}, (_,i)=>{ const x = L[i]; return x ? {col:x.col, label:x.label||('Column '+x.col)} : {col:'', label:'Column '+(i+1)}; });
+}
+// Most common values of a text column (cash activity) or of the items listed in a column (kind items).
+function actTop(members, key, split, limit){
+  const c = new Map();
+  members.forEach(m=>{
+    const raw = (m[key]||'').trim(); if(!raw) return;
+    const parts = split ? raw.split(/[,;\n+&]| and |\//i).map(x=>x.trim()).filter(x=>x && !actNotDone(x)) : [raw];
+    new Set(parts.map(x=>x.toLowerCase())).forEach(k=>{ const o = c.get(k) || {n:0, shown:parts.find(x=>x.toLowerCase()===k)}; o.n++; c.set(k,o); });
+  });
+  return [...c.values()].sort((a,b)=>b.n-a.n).slice(0,limit||15);
+}
+function actCompute(sector){
+  const base = (typeof getFiltered==='function' ? getFiltered() : (DATA.members||[])).filter(m=>m.pgCategory===sector && m.received>0);
+  const n = (base.find(m=>m.ind)||{ind:[]}).ind.length || 9, labels = actLabels(sector, n);
+  const started = base.filter(m=>(m.ind||[]).some(actDone));
+  const cash = base.filter(m=>(m.actCash||'').trim() && !actNotDone(m.actCash));
+  const kind = base.filter(m=>(m.materials||'').trim() && !actNotDone(m.materials));
+  const ind = labels.map((l,i)=>{
+    const have = base.filter(m=>actDone((m.ind||[])[i]));
+    const vals = new Map(); base.forEach(m=>{ const v = ((m.ind||[])[i]||'').trim(); if(v && actDone(v)) vals.set(v,(vals.get(v)||0)+1); });
+    return {...l, n:have.length, top:[...vals.entries()].sort((a,b)=>b[1]-a[1]).slice(0,3)};
+  });
+  const blocks = {};
+  base.forEach(m=>{ const b = blocks[m.block] || (blocks[m.block] = {district:m.district, block:m.block, n:0, cash:0, kind:0, any:0, ind:new Array(labels.length).fill(0)}); b.n++; if((m.actCash||'').trim() && !actNotDone(m.actCash)) b.cash++; if((m.materials||'').trim() && !actNotDone(m.materials)) b.kind++; let any = false; (m.ind||[]).forEach((v,i)=>{ if(actDone(v)){ b.ind[i]++; any = true; } }); if(any) b.any++; });
+  return {sector, base, labels, started, cash, kind, ind, blocks:Object.values(blocks).sort((a,b)=>(a.district||'').localeCompare(b.district||'')||a.block.localeCompare(b.block)), topCash:actTop(base,'actCash',false,12), topKind:actTop(base,'materials',true,20)};
+}
+let _act = null;
+function renderActivity(){
+  const box = document.getElementById('act-body'); if(!box) return;
+  const noData = !(DATA.members||[]).some(m=>m.ind);
+  _act = ACT_SECTORS.map(actCompute);
+  let h = noData ? '<div class="hint-box" style="border-color:#b45309;">The activity columns have not been read yet. Click <b>&#10227; Sync now</b> once and this page will fill in.</div>' : '';
+  _act.forEach(S=>{
+    const n = S.base.length;
+    h += `<div class="section-title">${S.sector} <span style="font-weight:400;font-size:13px;color:var(--text-dim);">${n.toLocaleString('en-IN')} members with a loan</span></div>`;
+    h += `<div class="kpi-grid cols-5 compact"><div class="kpi-card"><div class="kpi-value">${S.started.length.toLocaleString('en-IN')}</div><div class="kpi-label">Activity started</div><div class="kpi-label">${actPct(S.started.length,n)} (at least one indicator column filled)</div></div>`
+      + `<div class="kpi-card"><div class="kpi-value">${(n-S.started.length).toLocaleString('en-IN')}</div><div class="kpi-label">No indicator filled yet</div><div class="kpi-label">${actPct(n-S.started.length,n)}</div></div>`
+      + `<div class="kpi-card"><div class="kpi-value">${S.cash.length.toLocaleString('en-IN')}</div><div class="kpi-label">Activity after receiving cash entered</div><div class="kpi-label">${actPct(S.cash.length,n)}</div></div>`
+      + `<div class="kpi-card"><div class="kpi-value">${S.kind.length.toLocaleString('en-IN')}</div><div class="kpi-label">Items given in kind entered</div><div class="kpi-label">${actPct(S.kind.length,n)}</div></div></div>`;
+    h += '<div class="table-wrap" style="margin:10px 0;"><table><thead><tr><th>Column</th><th>Indicator (heading in the sheet)</th><th style="text-align:right">Members done</th><th style="text-align:right">% of members with a loan</th><th>Commonest entries</th></tr></thead><tbody>'
+      + S.ind.map(x=>`<tr><td>${x.col}</td><td style="white-space:normal;min-width:240px;">${actEsc(x.label)}</td><td style="text-align:right">${x.n.toLocaleString('en-IN')}</td><td style="min-width:150px;"><div style="display:flex;align-items:center;gap:6px;"><div style="flex:1;background:var(--border);height:7px;border-radius:4px;"><div style="width:${n?Math.min(100,x.n/n*100):0}%;background:var(--blue);height:7px;border-radius:4px;"></div></div><span style="min-width:44px;text-align:right;">${actPct(x.n,n)}</span></div></td><td style="white-space:normal;">${x.top.map(([v,c])=>actEsc(v)+' ('+c+')').join('; ')}</td></tr>`).join('') + '</tbody></table></div>';
+    h += '<div class="grid-2" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">'
+      + `<div><div class="section-title" style="font-size:13px;">Activity after receiving cash (1st tranche)</div><div class="table-wrap" style="max-height:300px;"><table><thead><tr><th>Activity</th><th style="text-align:right">Members</th><th style="text-align:right">%</th></tr></thead><tbody>${S.topCash.map(x=>`<tr><td style="white-space:normal;">${actEsc(x.shown)}</td><td style="text-align:right">${x.n}</td><td style="text-align:right">${actPct(x.n,n)}</td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Nothing entered</td></tr>'}</tbody></table></div></div>`
+      + `<div><div class="section-title" style="font-size:13px;">Items given in kind (2nd tranche)</div><div class="table-wrap" style="max-height:300px;"><table><thead><tr><th>Item</th><th style="text-align:right">Members</th><th style="text-align:right">%</th></tr></thead><tbody>${S.topKind.map(x=>`<tr><td style="white-space:normal;">${actEsc(x.shown)}</td><td style="text-align:right">${x.n}</td><td style="text-align:right">${actPct(x.n,n)}</td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Nothing entered</td></tr>'}</tbody></table></div></div></div>`;
+    h += '<div class="section-title" style="font-size:13px;margin-top:12px;">Block-wise: members done in each indicator column</div><div class="table-wrap" style="margin-bottom:22px;max-height:420px;"><table><thead><tr><th>District</th><th>Block</th><th style="text-align:right">Members with loan</th><th style="text-align:right">Activity started</th><th style="text-align:right">Cash activity entered</th><th style="text-align:right">Kind items entered</th>'
+      + S.labels.map(l=>`<th style="text-align:right;white-space:normal;min-width:90px;" title="${actEsc(l.label)}">${l.col||''}<br><span style="font-weight:400;font-size:11px;">${actEsc(l.label.length>38?l.label.slice(0,36)+'...':l.label)}</span></th>`).join('') + '</tr></thead><tbody>'
+      + S.blocks.map(b=>`<tr><td>${b.district||''}</td><td>${b.block}</td><td style="text-align:right">${b.n}</td><td style="text-align:right">${b.any} <span style="color:var(--text-dim)">(${actPct(b.any,b.n)})</span></td><td style="text-align:right">${b.cash}</td><td style="text-align:right">${b.kind}</td>${b.ind.map(v=>`<td style="text-align:right">${v}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
+  });
+  box.innerHTML = h;
+}
+function exportActivity(){
+  if(!window.XLX || !_act){ alert('Open the page first.'); return; }
+  const wb = XLX.utils.book_new(), note = 'Indicator = the column has an entry other than No / Nil / 0 / blank. Members counted: those who received a loan.';
+  const sum = [];
+  _act.forEach(S=>{ const n = S.base.length;
+    sum.push({Sector:S.sector, Indicator:'Members with a loan', Column:'', Members:n, '% Of Members':''});
+    sum.push({Sector:S.sector, Indicator:'Activity started (any indicator column filled)', Column:'', Members:S.started.length, '% Of Members':n?+(S.started.length/n*100).toFixed(1):''});
+    sum.push({Sector:S.sector, Indicator:'Activity after receiving cash entered', Column:'', Members:S.cash.length, '% Of Members':n?+(S.cash.length/n*100).toFixed(1):''});
+    sum.push({Sector:S.sector, Indicator:'Items given in kind entered', Column:'', Members:S.kind.length, '% Of Members':n?+(S.kind.length/n*100).toFixed(1):''});
+    S.ind.forEach(x=>sum.push({Sector:S.sector, Indicator:x.label, Column:x.col, Members:x.n, '% Of Members':n?+(x.n/n*100).toFixed(1):''}));
+    S.topCash.forEach(x=>sum.push({Sector:S.sector, Indicator:'After cash: '+x.shown, Column:'', Members:x.n, '% Of Members':n?+(x.n/n*100).toFixed(1):''}));
+    S.topKind.forEach(x=>sum.push({Sector:S.sector, Indicator:'In kind: '+x.shown, Column:'', Members:x.n, '% Of Members':n?+(x.n/n*100).toFixed(1):''}));
+  });
+  XLX.utils.book_append_sheet(wb, buildExportSheet(sum,'actSummary',note), 'Summary');
+  _act.forEach(S=>{
+    const blk = S.blocks.map(b=>{ const o = {District:b.district||'', Block:b.block, 'Members With Loan':b.n, 'Activity Started':b.any, 'Cash Activity Entered':b.cash, 'Kind Items Entered':b.kind}; S.labels.forEach((l,i)=>{ o[(l.col?l.col+' - ':'')+l.label] = b.ind[i]; }); return o; });
+    XLX.utils.book_append_sheet(wb, buildExportSheet(blk,'actBlock',note+' Sector: '+S.sector), S.sector+' blocks');
+    const mem = S.base.map(m=>{ const o = {District:m.district, Block:m.block, Category:m.pgCategory, Member:m.member, PG:m.pg, 'Sheet Tab':m.tab||'', 'Sheet Row':m.sheetRow||'', 'Loan Received':m.received, 'Activity Started':(m.ind||[]).some(actDone)?'Yes':'No', 'Activity After Cash':m.actCash||'', 'Items Given In Kind':m.materials||'', 'Loan Status':m.status||''}; S.labels.forEach((l,i)=>{ o[(l.col?l.col+' - ':'')+l.label] = (m.ind||[])[i]||''; }); return o; });
+    XLX.utils.book_append_sheet(wb, buildExportSheet(mem,'actMember',note+' Sector: '+S.sector), S.sector+' members');
+  });
+  XLX.writeFile(wb, `TRESP_Activity_Status_${isoDate(new Date())}.xlsx`);
+}
+
 function exportAnomaly(which){
   const {rows, filename} = anomalyExportRows(which);
   if(!rows || !rows.length){ alert('No rows to export for this check.'); return; }
@@ -3602,6 +3708,9 @@ function anomalyExportRows(which){
 // Every Excel export starts with a heading block: what the data is, the filters applied, and when it is from.
 const EXPORT_TITLES = {
   allAnomalies: 'All anomalies: summary',
+  actSummary: 'Activity status: summary',
+  actBlock: 'Activity status: block-wise',
+  actMember: 'Activity status: members',
   scBlock: 'Schedule check: block-wise',
   scMember: 'Schedule check: members',
   scMonth: 'Schedule check: month-wise entries',
